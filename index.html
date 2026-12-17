@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>GYRIX</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#16181d;--muted:#6b7280;--accent:#1d4ed8;--accent-t:#fff;--me:#dbe7ff;--line:#e2e5ea;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d24;--text:#eceef2;--muted:#9aa1ad;--accent:#6b9bff;--accent-t:#0b1020;--me:#24407a;--line:#2a2f3a;color-scheme:dark}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);display:flex;align-items:center;gap:8px}
+header h1{font-size:18px;margin:0;flex:1}
+header small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+header button{background:none;border:0;font-size:20px;cursor:pointer;color:var(--text)}
+#log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:85%;padding:10px 13px;border-radius:14px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;word-wrap:break-word}
+.m.me{align-self:flex-end;background:var(--me);border-color:transparent}
+.m.sys{align-self:center;color:var(--muted);font-size:13px;background:none;border:none;text-align:center}
+.btn{display:inline-block;align-self:flex-start;background:var(--accent);color:var(--accent-t);border:0;border-radius:12px;padding:10px 16px;font-size:15px;text-decoration:none;cursor:pointer}
+.btn.alt{background:var(--card);color:var(--text);border:1px solid var(--line)}
+.row{display:flex;gap:8px;align-self:flex-start}
+#setup{display:none;padding:12px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+#setup input{width:100%;box-sizing:border-box;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+#setup p{margin:0;font-size:14px;color:var(--muted)}
+form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:var(--card)}
+#inp{flex:1;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:10px 14px}
+button.round{width:46px;height:46px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-t);font-size:20px;cursor:pointer}
+button.round.on{background:#dc2626;color:#fff}
+</style>
+</head>
+<body>
+<header><h1>GYRIX<small>AI phone assistant</small></h1><button id="spk" title="Awaaz on/off">🔊</button><button id="gear" title="API key">⚙️</button></header>
+<div id="setup"><p>Apni Gemini API key yahan paste karo. Ye sirf is phone me save hoti hai.</p><input id="key" type="password" placeholder="AIza... ya AQ...." autocomplete="off"><button class="btn" id="save" type="button">Save</button></div>
+<div id="log"></div>
+<form id="f"><input id="inp" placeholder="Likho ya mic dabao" autocomplete="off"><button class="round" id="mic" type="button" title="Bolo">🎤</button><button class="round" type="submit" title="Bhejo">➤</button></form>
+<script>
+var $=function(i){return document.getElementById(i)};
+var log=$('log'),inp=$('inp'),mic=$('mic'),spk=$('spk'),setup=$('setup');
+var MODEL='gemini-3.5-flash-lite';
+var URL_='https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent';
+var hist=[],voiceOn=true,busy=false,listening=false,rec=null;
+var LINKS={insta:'https://www.instagram.com',instagram:'https://www.instagram.com',whatsapp:'https://wa.me/',wa:'https://wa.me/',youtube:'https://www.youtube.com',yt:'https://www.youtube.com',chrome:'https://www.google.com',google:'https://www.google.com',maps:'https://maps.google.com',gmail:'https://mail.google.com',mail:'https://mail.google.com',telegram:'https://t.me',facebook:'https://www.facebook.com'};
+var OPEN=['open','kholo','khol','chalu','start','launch'];
+var SYS='Tum GYRIX naam ka phone assistant ho (AI). Dost jaisa, josheela, Hinglish, chhote jawab. Emoji aur star mat likho. Hamesha SIRF ek JSON object do: {"speech":"jo bolna hai","action":"none","arg":"","extra":""}. action: none; open (arg: insta, whatsapp, youtube, chrome, maps, gmail, telegram, facebook ya poora https link); search (arg: google par kya dhundhna); youtube (arg: youtube par kya dhundhna); map (arg: jagah); whatsapp (arg: phone number, extra: message); call (arg: phone number); sms (arg: phone number, extra: message). Number na mila ho to action none rakho aur speech me number maango. Sirf tabhi action do jab user ne kaam manga ho.';
+
+function getKey(){try{return localStorage.getItem('gkey')||''}catch(e){return window._k||''}}
+function setKey(k){try{localStorage.setItem('gkey',k)}catch(e){window._k=k}}
+function add(cls,text){var d=document.createElement('div');d.className='m '+cls;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+function speak(t){if(!voiceOn||!window.speechSynthesis||!t)return;try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='hi-IN';speechSynthesis.speak(u)}catch(e){}}
+function say(t){add('bot',t);speak(t)}
+function link(url,label,self){var a=document.createElement('a');a.className='btn';a.href=url;a.textContent=label;if(!self){a.target='_blank';a.rel='noopener'}log.appendChild(a);log.scrollTop=log.scrollHeight;try{a.click()}catch(e){}}
+function digits(s){return (s||'').replace(/[^\d+]/g,'')}
+function num91(s){var d=digits(s).replace('+','');return d.length===10?'91'+d:d}
+function confirmThen(q,fn){add('bot',q);var r=document.createElement('div');r.className='row';var y=document.createElement('button');y.className='btn';y.textContent='Haan';var n=document.createElement('button');n.className='btn alt';n.textContent='Nahi';y.onclick=function(){r.remove();fn()};n.onclick=function(){r.remove()};r.appendChild(y);r.appendChild(n);log.appendChild(r);log.scrollTop=log.scrollHeight}
+
+function act(a){
+  var k=(a.action||'none').toLowerCase(),arg=(a.arg||'').trim(),ex=(a.extra||'').trim();
+  if(k==='open'){var u=/^https?:\/\//.test(arg)?arg:LINKS[arg.toLowerCase()];if(u)link(u,'Kholo: '+arg);else add('sys','Ye app list me nahi hai.')}
+  else if(k==='search')link('https://www.google.com/search?q='+encodeURIComponent(arg),'Google: '+arg);
+  else if(k==='youtube')link('https://www.youtube.com/results?search_query='+encodeURIComponent(arg),'YouTube: '+arg);
+  else if(k==='map')link('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(arg),'Map: '+arg);
+  else if(k==='whatsapp'){var n=num91(arg);if(n.length<8){add('sys','Number sahi nahi hai.');return}link('https://wa.me/'+n+'?text='+encodeURIComponent(ex),'WhatsApp kholo (Send aap dabana)')}
+  else if(k==='call'){var c=digits(arg);if(c.length<8){add('sys','Number sahi nahi hai.');return}confirmThen('Call karu '+arg+' ko?',function(){link('tel:'+c,'Call: '+arg,true)})}
+  else if(k==='sms'){var s=digits(arg);if(s.length<8){add('sys','Number sahi nahi hai.');return}confirmThen('SMS bhejun '+arg+' ko: '+ex+' ?',function(){link('sms:'+s+'?body='+encodeURIComponent(ex),'SMS kholo (Send aap dabana)',true)})}
+}
+
+function quick(t){var w=t.toLowerCase().replace(/[,.!?]/g,' ').split(/\s+/).filter(Boolean);
+  for(var i=0;i<w.length;i++){var u=LINKS[w[i]];if(u&&u.slice(-1)!=='/'&&(w.length<=2||OPEN.some(function(o){return w.indexOf(o)>-1}))){say('Khol raha hu.');link(u,'Kholo: '+w[i]);return true}}
+  return false}
+
+async function send(text){
+  text=(text||'').trim();if(!text||busy)return;inp.value='';add('me',text);
+  if(quick(text))return;
+  var key=getKey();
+  if(!key){add('sys','Pehle apni Gemini API key save karo (ऊपर ⚙️ dabao).');setup.style.display='block';return}
+  busy=true;var wait=add('sys','soch raha hu...');
+  try{
+    var contents=hist.slice(-10).map(function(h){return {role:h.r,parts:[{text:h.t}]}});
+    contents.push({role:'user',parts:[{text:text}]});
+    var r=await fetch(URL_,{method:'POST',headers:{'x-goog-api-key':key,'content-type':'application/json'},body:JSON.stringify({system_instruction:{parts:[{text:SYS}]},contents:contents})});
+    var d=await r.json();
+    if(!d.candidates){throw new Error((d.error&&d.error.message)||'jawab nahi aaya')}
+    var raw=d.candidates[0].content.parts.map(function(p){return p.text||''}).join('').replace(/```json|```/g,'').trim(),o;
+    try{var m=raw.match(/\{[\s\S]*\}/);o=JSON.parse(m?m[0]:raw)}catch(e){o={speech:raw,action:'none'}}
+    wait.remove();hist.push({r:'user',t:text},{r:'model',t:raw});
+    say(o.speech||'Ho gaya.');act(o);
+  }catch(e){wait.remove();add('sys','Dikkat: '+String(e.message||e).slice(0,160))}
+  busy=false;
+}
+
+$('f').addEventListener('submit',function(e){e.preventDefault();send(inp.value)});
+$('gear').onclick=function(){setup.style.display=setup.style.display==='block'?'none':'block'};
+$('save').onclick=function(){var k=$('key').value.trim();if(k){setKey(k);$('key').value='';setup.style.display='none';add('sys','Key save ho gayi.')}};
+spk.onclick=function(){voiceOn=!voiceOn;spk.textContent=voiceOn?'🔊':'🔇';if(!voiceOn&&window.speechSynthesis)speechSynthesis.cancel()};
+
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+mic.onclick=function(){
+  if(!SR){add('sys','Is browser me mic nahi chal raha. Chrome use karo, ya keyboard ke mic se bolo.');return}
+  if(listening&&rec){rec.stop();return}
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  rec=new SR();rec.lang='hi-IN';rec.interimResults=true;rec.continuous=false;
+  var last='';
+  rec.onresult=function(e){var t='';for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;last=t;inp.value=t};
+  rec.onstart=function(){listening=true;mic.classList.add('on');mic.textContent='■'};
+  rec.onend=function(){listening=false;mic.classList.remove('on');mic.textContent='🎤';if(last){var t=last;last='';send(t)}};
+  rec.onerror=function(e){add('sys','Mic dikkat: '+e.error+'. Mic permission allow karo.')};
+  try{rec.start()}catch(e){}
+};
+
+add('sys','Mic dabao aur bolo, jaise: youtube kholo, ya 9876543210 ko whatsapp bhejo.');
+if(!getKey())setup.style.display='block';
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
+</script>
+</body>
+</html>
